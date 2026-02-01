@@ -1,0 +1,36 @@
+# Dépendances et environnement
+node_modules/
+vendor/
+
+# Fichiers de configuration IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# Fichiers système
+.DS_Store
+Thumbs.db
+*.log
+
+# Uploads et fichiers générés
+public/uploads/*
+!public/uploads/.gitkeep
+
+# Logs
+logs/
+*.log
+
+# Fichiers temporaires
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Configuration locale (à ne pas versionner)
+config/local.php
+
+# Cache
+cache/
+*.cache
