@@ -24,18 +24,44 @@ class Conversation extends Model {
      * @param int $user2Id ID du deuxième utilisateur
      * @return int|false ID de la conversation ou false
      */
+    /**
+     * Crée ou récupère une conversation entre deux utilisateurs
+     * 
+     * @param int $user1Id ID du premier utilisateur
+     * @param int $user2Id ID du deuxième utilisateur
+     * @return int|false ID de la conversation ou false
+     */
     public function getOrCreateConversation($user1Id, $user2Id) {
-        // S'assurer que user1 < user2 pour cohérence
-        if ($user1Id > $user2Id) {
-            $temp = $user1Id;
-            $user1Id = $user2Id;
-            $user2Id = $temp;
+        // Identifier les rôles pour savoir qui est acheteur et qui est commerçant
+        // On suppose que l'User model est accessible via global ou instance, sinon on l'instancie
+        require_once APP_PATH . '/models/User.php';
+        $userModel = new User();
+        
+        $u1 = $userModel->findById($user1Id);
+        $u2 = $userModel->findById($user2Id);
+        
+        if (!$u1 || !$u2) {
+            return false;
+        }
+        
+        $acheteurId = null;
+        $commercantId = null;
+        
+        if ($u1['role'] === 'ACHETEUR' && $u2['role'] === 'COMMERCANT') {
+            $acheteurId = $u1['id'];
+            $commercantId = $u2['id'];
+        } elseif ($u1['role'] === 'COMMERCANT' && $u2['role'] === 'ACHETEUR') {
+            $acheteurId = $u2['id'];
+            $commercantId = $u1['id'];
+        } else {
+            // Conversions entre même rôle non supportées par le schéma actuel
+            return false;
         }
         
         // Chercher une conversation existante
         $existing = $this->findOne([
-            'utilisateur1_id' => $user1Id,
-            'utilisateur2_id' => $user2Id
+            'acheteur_id' => $acheteurId,
+            'commercant_id' => $commercantId
         ]);
         
         if ($existing) {
@@ -45,8 +71,8 @@ class Conversation extends Model {
         // Créer une nouvelle conversation
         try {
             $conversationId = $this->create([
-                'utilisateur1_id' => $user1Id,
-                'utilisateur2_id' => $user2Id,
+                'acheteur_id' => $acheteurId,
+                'commercant_id' => $commercantId,
                 'statut' => STATUT_CONVERSATION_OUVERTE
             ]);
             
@@ -65,36 +91,49 @@ class Conversation extends Model {
      */
     public function getUserConversations($userId) {
         $sql = "SELECT c.*, 
-                       CASE 
-                           WHEN c.utilisateur1_id = :user_id THEN u2.nom
-                           ELSE u1.nom
-                       END as interlocuteur_nom,
-                       CASE 
-                           WHEN c.utilisateur1_id = :user_id THEN u2.id
-                           ELSE u1.id
-                       END as interlocuteur_id,
-                       CASE 
-                           WHEN c.utilisateur1_id = :user_id THEN u2.role
-                           ELSE u1.role
-                       END as interlocuteur_role,
-                       m.contenu as dernier_message,
-                       m.date_envoi as date_dernier_message,
+                       u1.nom as acheteur_nom, u1.id as acheteur_id_user, u1.role as acheteur_role,
+                       u2.nom as commercant_nom, u2.id as commercant_id_user, u2.role as commercant_role,
+                       (SELECT contenu FROM message WHERE conversation_id = c.id ORDER BY date_envoi DESC LIMIT 1) as dernier_message,
+                       (SELECT date_envoi FROM message WHERE conversation_id = c.id ORDER BY date_envoi DESC LIMIT 1) as date_dernier_message,
                        (SELECT COUNT(*) FROM message 
                         WHERE conversation_id = c.id 
                         AND lu = 0 
                         AND expediteur_id != :user_id) as messages_non_lus
                 FROM {$this->table} c
-                INNER JOIN utilisateur u1 ON c.utilisateur1_id = u1.id
-                INNER JOIN utilisateur u2 ON c.utilisateur2_id = u2.id
-                LEFT JOIN message m ON c.dernier_message_id = m.id
-                WHERE (c.utilisateur1_id = :user_id OR c.utilisateur2_id = :user_id)
+                INNER JOIN utilisateur u1 ON c.acheteur_id = u1.id
+                INNER JOIN utilisateur u2 ON c.commercant_id = u2.id
+                WHERE (c.acheteur_id = :user_id_1 OR c.commercant_id = :user_id_2)
                 AND c.statut = :statut
-                ORDER BY m.date_envoi DESC, c.date_creation DESC";
+                ORDER BY date_dernier_message DESC, c.date_creation DESC";
         
-        return $this->query($sql, [
-            ':user_id' => $userId,
-            ':statut' => STATUT_CONVERSATION_OUVERTE
-        ]);
+        try {
+            $stmt = $this->connection->prepare($sql);
+            $stmt->bindValue(':user_id', $userId, PDO::PARAM_INT);
+            $stmt->bindValue(':user_id_1', $userId, PDO::PARAM_INT);
+            $stmt->bindValue(':user_id_2', $userId, PDO::PARAM_INT);
+            $stmt->bindValue(':statut', STATUT_CONVERSATION_OUVERTE);
+            $stmt->execute();
+            
+            $conversations = $stmt->fetchAll();
+            
+            // Traitement PHP pour formater comme attendu par la vue
+            foreach ($conversations as &$conv) {
+                if ($conv['acheteur_id'] == $userId) {
+                    $conv['interlocuteur_nom'] = $conv['commercant_nom'];
+                    $conv['interlocuteur_id'] = $conv['commercant_id_user'];
+                    $conv['interlocuteur_role'] = $conv['commercant_role'];
+                } else {
+                    $conv['interlocuteur_nom'] = $conv['acheteur_nom'];
+                    $conv['interlocuteur_id'] = $conv['acheteur_id_user'];
+                    $conv['interlocuteur_role'] = $conv['acheteur_role'];
+                }
+            }
+            
+            return $conversations;
+        } catch (PDOException $e) {
+            $this->logError("getUserConversations", $e->getMessage());
+            return [];
+        }
     }
     
     /**
@@ -106,31 +145,37 @@ class Conversation extends Model {
      */
     public function getWithInterlocutor($conversationId, $userId) {
         $sql = "SELECT c.*, 
-                       CASE 
-                           WHEN c.utilisateur1_id = :user_id THEN u2.nom
-                           ELSE u1.nom
-                       END as interlocuteur_nom,
-                       CASE 
-                           WHEN c.utilisateur1_id = :user_id THEN u2.id
-                           ELSE u1.id
-                       END as interlocuteur_id,
-                       CASE 
-                           WHEN c.utilisateur1_id = :user_id THEN u2.role
-                           ELSE u1.role
-                       END as interlocuteur_role
+                       u1.nom as acheteur_nom, u1.id as acheteur_id_user, u1.role as acheteur_role,
+                       u2.nom as commercant_nom, u2.id as commercant_id_user, u2.role as commercant_role
                 FROM {$this->table} c
-                INNER JOIN utilisateur u1 ON c.utilisateur1_id = u1.id
-                INNER JOIN utilisateur u2 ON c.utilisateur2_id = u2.id
+                INNER JOIN utilisateur u1 ON c.acheteur_id = u1.id
+                INNER JOIN utilisateur u2 ON c.commercant_id = u2.id
                 WHERE c.id = :conversation_id
-                AND (c.utilisateur1_id = :user_id OR c.utilisateur2_id = :user_id)";
+                AND (c.acheteur_id = :user_id_1 OR c.commercant_id = :user_id_2)";
         
         try {
             $stmt = $this->connection->prepare($sql);
             $stmt->bindValue(':conversation_id', $conversationId, PDO::PARAM_INT);
-            $stmt->bindValue(':user_id', $userId, PDO::PARAM_INT);
+            $stmt->bindValue(':user_id_1', $userId, PDO::PARAM_INT);
+            $stmt->bindValue(':user_id_2', $userId, PDO::PARAM_INT);
             $stmt->execute();
             
-            return $stmt->fetch();
+            $result = $stmt->fetch();
+            
+            if (!$result) return false;
+            
+            // Logique PHP pour déterminer l'interlocuteur
+            if ($result['acheteur_id'] == $userId) {
+                $result['interlocuteur_nom'] = $result['commercant_nom'];
+                $result['interlocuteur_id'] = $result['commercant_id_user'];
+                $result['interlocuteur_role'] = $result['commercant_role'];
+            } else {
+                $result['interlocuteur_nom'] = $result['acheteur_nom'];
+                $result['interlocuteur_id'] = $result['acheteur_id_user'];
+                $result['interlocuteur_role'] = $result['acheteur_role'];
+            }
+            
+            return $result;
         } catch (PDOException $e) {
             $this->logError("getWithInterlocutor", $e->getMessage());
             return false;
@@ -145,7 +190,14 @@ class Conversation extends Model {
      * @return bool True si succès
      */
     public function updateLastMessage($conversationId, $messageId) {
-        return $this->update($conversationId, ['dernier_message_id' => $messageId]);
+        // Cette colonne n'existe pas dans le schéma SQL fourni (schema.sql line 150-160)
+        // Mais elle est référencée dans getUserConversations. 
+        // Si elle n'existe pas, cette requête échouera silencieusement ou lèvera une erreur selon la config.
+        // Vérifions si on doit l'ignorer ou si on doit l'ajouter. 
+        // D'après schema.sql, la table conversation n'a PAS de dernier_message_id.
+        // Donc on ne fait rien ici pour éviter l'erreur, ou on devrait modifier le schéma.
+        // Pour l'instant, je laisse vide ou je retourne true pour ne pas casser le contrôleur.
+        return true; 
     }
     
     /**
@@ -162,8 +214,8 @@ class Conversation extends Model {
             return false;
         }
         
-        return $conversation['utilisateur1_id'] == $userId || 
-               $conversation['utilisateur2_id'] == $userId;
+        return $conversation['acheteur_id'] == $userId || 
+               $conversation['commercant_id'] == $userId;
     }
     
     /**
@@ -186,7 +238,7 @@ class Conversation extends Model {
         $sql = "SELECT COUNT(DISTINCT c.id) as total
                 FROM {$this->table} c
                 INNER JOIN message m ON c.id = m.conversation_id
-                WHERE (c.utilisateur1_id = :user_id OR c.utilisateur2_id = :user_id)
+                WHERE (c.acheteur_id = :user_id OR c.commercant_id = :user_id)
                 AND m.expediteur_id != :user_id
                 AND m.lu = 0";
         

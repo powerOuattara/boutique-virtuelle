@@ -32,6 +32,8 @@
                             </a></li>
                         <?php endif; ?>
                         
+                        <li><a href="<?= BASE_URL ?>/message">💬 Messages</a></li>
+                        
                         <li class="dropdown">
                             <a href="#" class="dropdown-toggle">
                                 👤 <?= escape($_SESSION['user_nom']) ?>

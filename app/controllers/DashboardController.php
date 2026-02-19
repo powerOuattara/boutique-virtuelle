@@ -55,6 +55,11 @@ class DashboardController extends Controller {
         $this->requireAuth();
         $this->requireRole(ROLE_COMMERCANT);
         
+        // Empêcher la mise en cache par le navigateur
+        header('Cache-Control: no-cache, no-store, must-revalidate');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+        
         $commandeModel = $this->model('Commande');
         $produitModel = $this->model('Produit');
         $stockModel = $this->model('Stock');

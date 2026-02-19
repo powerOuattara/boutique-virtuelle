@@ -4,6 +4,9 @@
     <div class="page-header">
         <h1>📊 Tableau de Bord Commerçant</h1>
         <div class="header-actions">
+            <a href="<?= BASE_URL ?>/dashboard/commercant" class="btn btn-outline" style="margin-right: 10px;">
+                🔄 Actualiser
+            </a>
             <a href="<?= BASE_URL ?>/produit/manage" class="btn btn-primary">
                 Gérer mes produits
             </a>
@@ -41,6 +44,14 @@
             <div class="stat-content">
                 <h3><?= $stats['en_attente'] ?? 0 ?></h3>
                 <p>En attente</p>
+            </div>
+        </div>
+
+        <div class="stat-card danger">
+            <div class="stat-icon">❌</div>
+            <div class="stat-content">
+                <h3><?= $stats['annulees'] ?? 0 ?></h3>
+                <p>Annulées</p>
             </div>
         </div>
     </div>

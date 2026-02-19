@@ -3,78 +3,12 @@
 <div class="container">
     <h1>🛍️ Catalogue de Produits</h1>
     
-    <!-- Barre de recherche et filtres -->
+    <!-- Barre de recherche et filtres supprimée -->
+    <!-- 
     <div class="search-filters">
-        <form method="GET" action="<?= BASE_URL ?>/produit" class="filter-form">
-            <div class="search-box">
-                <input 
-                    type="text" 
-                    name="search" 
-                    class="form-control" 
-                    placeholder="Rechercher un produit..."
-                    value="<?= escape($filters['search'] ?? '') ?>"
-                >
-                <button type="submit" class="btn btn-primary">🔍 Rechercher</button>
-            </div>
-            
-            <div class="filters-row">
-                <div class="filter-group">
-                    <label for="prix_min">Prix min</label>
-                    <input 
-                        type="number" 
-                        id="prix_min" 
-                        name="prix_min" 
-                        class="form-control"
-                        value="<?= escape($filters['prix_min'] ?? '') ?>"
-                        placeholder="0"
-                    >
-                </div>
-                
-                <div class="filter-group">
-                    <label for="prix_max">Prix max</label>
-                    <input 
-                        type="number" 
-                        id="prix_max" 
-                        name="prix_max" 
-                        class="form-control"
-                        value="<?= escape($filters['prix_max'] ?? '') ?>"
-                        placeholder="1000000"
-                    >
-                </div>
-                
-                <div class="filter-group">
-                    <label for="commercant">Commerçant</label>
-                    <select id="commercant" name="commercant" class="form-control">
-                        <option value="">Tous</option>
-                        <?php foreach ($commercants as $commercant): ?>
-                            <option value="<?= $commercant['id'] ?>" 
-                                    <?= ($filters['commercant_id'] ?? '') == $commercant['id'] ? 'selected' : '' ?>>
-                                <?= escape($commercant['nom']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                
-                <div class="filter-group">
-                    <label for="order_by">Trier par</label>
-                    <select id="order_by" name="order_by" class="form-control">
-                        <option value="date_ajout" <?= ($filters['order_by'] ?? '') == 'date_ajout' ? 'selected' : '' ?>>
-                            Plus récents
-                        </option>
-                        <option value="prix" <?= ($filters['order_by'] ?? '') == 'prix' ? 'selected' : '' ?>>
-                            Prix
-                        </option>
-                        <option value="nom" <?= ($filters['order_by'] ?? '') == 'nom' ? 'selected' : '' ?>>
-                            Nom
-                        </option>
-                    </select>
-                </div>
-                
-                <button type="submit" class="btn btn-outline">Filtrer</button>
-                <a href="<?= BASE_URL ?>/produit" class="btn btn-outline">Réinitialiser</a>
-            </div>
-        </form>
+        ... contenu supprimé ...
     </div>
+    -->
     
     <!-- Grille de produits -->
     <?php if (empty($produits)): ?>
@@ -310,24 +244,212 @@
 </style>
 
 <script>
-// Ajouter au panier
-document.querySelectorAll('.add-to-cart').forEach(button => {
-    button.addEventListener('click', function() {
-        const produitId = this.getAttribute('data-id');
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = '<?= BASE_URL ?>/panier/add/' + produitId;
+// Recherche AJAX de produits
+const searchInput = document.querySelector('input[name="search"]');
+const productsGrid = document.querySelector('.products-grid');
+const emptyState = document.querySelector('.empty-state');
+let searchTimeout;
+
+if (searchInput) {
+    // Désactiver la soumission du formulaire pour la recherche
+    const searchForm = searchInput.closest('form');
+    const searchButton = searchForm.querySelector('button[type="submit"]');
+    
+    searchInput.addEventListener('input', function(e) {
+        clearTimeout(searchTimeout);
         
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = 'quantite';
-        input.value = '1';
+        const searchTerm = this.value.trim();
         
-        form.appendChild(input);
-        document.body.appendChild(form);
-        form.submit();
+        // Debounce: attendre 500ms après la dernière saisie
+        searchTimeout = setTimeout(() => {
+            performSearch(searchTerm);
+        }, 500);
     });
-});
+    
+    // Permettre la recherche avec Entrée
+    searchInput.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            clearTimeout(searchTimeout);
+            performSearch(this.value.trim());
+        }
+    });
+    
+    // Recherche au clic sur le bouton
+    if (searchButton) {
+        searchButton.addEventListener('click', function(e) {
+            e.preventDefault();
+            clearTimeout(searchTimeout);
+            performSearch(searchInput.value.trim());
+        });
+    }
+}
+
+function performSearch(searchTerm) {
+    // Afficher un état de chargement
+    if (productsGrid) {
+        productsGrid.style.opacity = '0.5';
+        productsGrid.style.pointerEvents = 'none';
+    }
+    
+    // Construire l'URL de recherche
+    const url = '<?= BASE_URL ?>/produit/search?q=' + encodeURIComponent(searchTerm);
+    
+    fetch(url, {
+        method: 'GET',
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success && data.data) {
+            displayProducts(data.data);
+        } else {
+            console.error('Erreur de recherche:', data);
+        }
+    })
+    .catch(error => {
+        console.error('Erreur de requête:', error);
+        // Restaurer l'état normal en cas d'erreur
+        if (productsGrid) {
+            productsGrid.style.opacity = '1';
+            productsGrid.style.pointerEvents = 'auto';
+        }
+    });
+}
+
+function displayProducts(produits) {
+    const container = productsGrid ? productsGrid.parentElement : document.querySelector('.container');
+    
+    // Supprimer l'état vide s'il existe
+    if (emptyState) {
+        emptyState.remove();
+    }
+    
+    if (produits.length === 0) {
+        // Afficher l'état vide
+        if (productsGrid) {
+            productsGrid.style.display = 'none';
+        }
+        
+        const emptyDiv = document.createElement('div');
+        emptyDiv.className = 'empty-state';
+        emptyDiv.innerHTML = `
+            <div class="empty-icon">📦</div>
+            <h3>Aucun produit trouvé</h3>
+            <p>Essayez de modifier vos critères de recherche.</p>
+        `;
+        container.appendChild(emptyDiv);
+    } else {
+        // Afficher les produits
+        if (productsGrid) {
+            productsGrid.style.display = 'grid';
+            productsGrid.innerHTML = '';
+            
+            produits.forEach(produit => {
+                const productCard = createProductCard(produit);
+                productsGrid.appendChild(productCard);
+            });
+            
+            productsGrid.style.opacity = '1';
+            productsGrid.style.pointerEvents = 'auto';
+            
+            // Réattacher les événements aux boutons "Ajouter au panier"
+            attachCartEvents();
+        }
+    }
+}
+
+function createProductCard(produit) {
+    const card = document.createElement('div');
+    card.className = 'product-card';
+    
+    const quantite = produit.quantite_disponible || 0;
+    const imageUrl = produit.image_url ? '<?= UPLOAD_URL ?>/' + produit.image_url : '';
+    
+    let stockBadge = '';
+    if (quantite === 0) {
+        stockBadge = '<span class="badge-overlay badge-danger">Rupture de stock</span>';
+    } else if (quantite <= 5) {
+        stockBadge = '<span class="badge-overlay badge-warning">Stock limité</span>';
+    }
+    
+    let stockInfo = '';
+    if (quantite > 0) {
+        stockInfo = `<span class="stock-info">✅ En stock (${quantite})</span>`;
+    }
+    
+    let addToCartButton = '';
+    if (quantite > 0) {
+        addToCartButton = `
+            <button class="btn btn-primary btn-block add-to-cart" data-id="${produit.id}">
+                🛒 Ajouter au panier
+            </button>
+        `;
+    } else {
+        addToCartButton = `
+            <button class="btn btn-outline btn-block" disabled>
+                Indisponible
+            </button>
+        `;
+    }
+    
+    card.innerHTML = `
+        <a href="<?= BASE_URL ?>/produit/detail/${produit.id}" class="product-link">
+            <div class="product-image">
+                ${imageUrl ? `<img src="${imageUrl}" alt="${escapeHtml(produit.nom)}">` : '<div class="product-placeholder">📦</div>'}
+                ${stockBadge}
+            </div>
+            <div class="product-info">
+                <h3 class="product-name">${escapeHtml(produit.nom)}</h3>
+                <p class="product-merchant">Par ${escapeHtml(produit.commercant_nom || 'N/A')}</p>
+                <p class="product-price">${formatPrice(produit.prix)}</p>
+                ${stockInfo}
+            </div>
+        </a>
+        ${addToCartButton}
+    `;
+    
+    return card;
+}
+
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function formatPrice(price) {
+    return new Intl.NumberFormat('fr-FR', {
+        style: 'decimal',
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0
+    }).format(price) + ' FCFA';
+}
+
+function attachCartEvents() {
+    document.querySelectorAll('.add-to-cart').forEach(button => {
+        button.addEventListener('click', function() {
+            const produitId = this.getAttribute('data-id');
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = '<?= BASE_URL ?>/panier/add/' + produitId;
+            
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = 'quantite';
+            input.value = '1';
+            
+            form.appendChild(input);
+            document.body.appendChild(form);
+            form.submit();
+        });
+    });
+}
+
+// Attacher les événements initiaux au chargement
+attachCartEvents();
 </script>
 
 <?php 

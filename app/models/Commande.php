@@ -236,11 +236,12 @@ class Commande extends Model {
      */
     public function getStatsCommercant($commercantId) {
         $sql = "SELECT 
-                    COUNT(DISTINCT c.id) as total_commandes,
-                    SUM(lc.sous_total) as chiffre_affaires,
-                    SUM(CASE WHEN c.statut = :statut_en_attente THEN 1 ELSE 0 END) as en_attente,
-                    SUM(CASE WHEN c.statut = :statut_confirmee THEN 1 ELSE 0 END) as confirmees,
-                    SUM(CASE WHEN c.statut = :statut_livree THEN 1 ELSE 0 END) as livrees
+                    COUNT(DISTINCT CASE WHEN c.statut != :statut_annulee_count THEN c.id END) as total_commandes,
+                    SUM(CASE WHEN c.statut != :statut_annulee_revenue THEN lc.sous_total ELSE 0 END) as chiffre_affaires,
+                    COUNT(DISTINCT CASE WHEN c.statut = :statut_en_attente THEN c.id END) as en_attente,
+                    COUNT(DISTINCT CASE WHEN c.statut = :statut_confirmee THEN c.id END) as confirmees,
+                    COUNT(DISTINCT CASE WHEN c.statut = :statut_livree THEN c.id END) as livrees,
+                    COUNT(DISTINCT CASE WHEN c.statut = :statut_annulee_status THEN c.id END) as annulees
                 FROM commande c
                 INNER JOIN ligne_commande lc ON c.id = lc.commande_id
                 INNER JOIN produit p ON lc.produit_id = p.id
@@ -252,6 +253,9 @@ class Commande extends Model {
             $stmt->bindValue(':statut_en_attente', STATUT_COMMANDE_EN_ATTENTE);
             $stmt->bindValue(':statut_confirmee', STATUT_COMMANDE_CONFIRMEE);
             $stmt->bindValue(':statut_livree', STATUT_COMMANDE_LIVREE);
+            $stmt->bindValue(':statut_annulee_count', STATUT_COMMANDE_ANNULEE);
+            $stmt->bindValue(':statut_annulee_revenue', STATUT_COMMANDE_ANNULEE);
+            $stmt->bindValue(':statut_annulee_status', STATUT_COMMANDE_ANNULEE);
             $stmt->execute();
             
             return $stmt->fetch();
@@ -262,7 +266,8 @@ class Commande extends Model {
                 'chiffre_affaires' => 0,
                 'en_attente' => 0,
                 'confirmees' => 0,
-                'livrees' => 0
+                'livrees' => 0,
+                'annulees' => 0
             ];
         }
     }
